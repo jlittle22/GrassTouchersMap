@@ -29,3 +29,5 @@ sidepanel:
     ghosts: "Villes fantômes :"
     resource_islands: "Îles à ressources :"
     rocks: "Rochers :"
+  selections:
+    load_top_alliances: "Charger le top %{count} des alliances"

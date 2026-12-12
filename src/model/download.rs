@@ -231,13 +231,14 @@ impl DataTable {
         let towns = towns.into_values().collect();
         let mut islands: Vec<Rc<BackendIsland>> = islands.into_values().collect();
         islands.sort_unstable_by_key(|island| island.id);
+        let alliances = alliances.into_values().collect();
 
         // TODO: do something with the bad lines information
         let total_bad_lines = bl_alliances + bl_islands + bl_players + bl_towns;
         if total_bad_lines > 0 {
             eprintln!("Got {total_bad_lines} bad lines in api response.");
         }
-        Self::new(towns, islands)
+        Self::new(towns, islands, alliances)
     }
 
     fn make_offsets() -> HashMap<(u8, u8), Rc<Offset>> {

@@ -11,7 +11,7 @@ use crate::selection::{AndOr, TownSelection};
 use crate::town::Town;
 
 use super::{
-    data::{CanvasData, ViewPortFilter},
+    data::{CanvasData, ViewPortFilter, SELECTION_PALETTE},
     screenshot::Scene,
     Progress, State, View,
 };
@@ -79,20 +79,10 @@ fn island_at<'a>(
 
 /// the next of a few distinct colors that no selection uses yet, for new selections
 fn unused_color(selections: &[TownSelection]) -> egui::Color32 {
-    const PALETTE: [egui::Color32; 8] = [
-        egui::Color32::from_rgb(255, 140, 0),
-        egui::Color32::from_rgb(0, 200, 255),
-        egui::Color32::from_rgb(255, 64, 160),
-        egui::Color32::from_rgb(255, 220, 0),
-        egui::Color32::from_rgb(160, 100, 255),
-        egui::Color32::from_rgb(255, 64, 64),
-        egui::Color32::from_rgb(0, 220, 140),
-        egui::Color32::from_rgb(255, 255, 255),
-    ];
-    PALETTE
+    SELECTION_PALETTE
         .into_iter()
         .find(|color| selections.iter().all(|s| s.color != *color))
-        .unwrap_or(PALETTE[selections.len() % PALETTE.len()])
+        .unwrap_or(SELECTION_PALETTE[selections.len() % SELECTION_PALETTE.len()])
 }
 
 /// where the logo overlay goes, fixed to the map's top left corner regardless of pan/zoom

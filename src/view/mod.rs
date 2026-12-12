@@ -9,17 +9,18 @@ pub(crate) mod preferences;
 mod selectable_label;
 mod sidepanel;
 
+use crate::constraint::{Comparator, ConstraintType};
 use crate::emptyconstraint::EmptyConstraint;
-use crate::emptyselection::EmptyTownSelection;
+use crate::emptyselection::{EmptyTownSelection, SelectionTarget};
 #[cfg(target_arch = "wasm32")]
 use crate::model::download;
 use crate::presenter::Presenter;
 use crate::presenter::PresenterReady;
-use crate::selection::TownSelection;
+use crate::selection::{AndOr, TownSelection};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::storage;
 use crate::telemetry;
-use crate::view::data::Data;
+use crate::view::data::{Data, SELECTION_PALETTE, TOP_ALLIANCES_COUNT};
 #[cfg(target_arch = "wasm32")]
 use crate::wasm_utils;
 use eframe::Storage;
@@ -65,10 +66,48 @@ pub enum State {
     Show,
 }
 
+/// Whether any selection has at least one filled-in constraint.
+fn has_configured_selections(selections: &[TownSelection]) -> bool {
+    selections.iter().any(|selection| {
+        selection
+            .constraints
+            .iter()
+            .any(|constraint| !constraint.value.is_empty())
+    })
+}
+
+/// Build one collapsed `AllianceName = name` selection per alliance, each with a distinct color.
+fn top_alliance_selections(alliance_names: &[String]) -> Vec<TownSelection> {
+    alliance_names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| {
+            let mut selection = EmptyTownSelection {
+                name: name.clone(),
+                constraints: vec![EmptyConstraint {
+                    constraint_type: ConstraintType::AllianceName,
+                    comparator: Comparator::Equal,
+                    value: name.clone(),
+                }],
+                constraint_join_mode: AndOr::And,
+                target: SelectionTarget::Towns,
+                color: SELECTION_PALETTE[index % SELECTION_PALETTE.len()],
+                ..EmptyTownSelection::default()
+            }
+            .fill();
+            selection.collapsed = true;
+            selection
+        })
+        .collect()
+}
+
 pub struct View {
     presenter: Presenter,
     ui_state: State,
     ui_data: Data,
+    /// populate the loaded world's top alliances on the next completed load when no selection
+    /// has any filled-in constraint (fresh visit, blank saved config, or cleared before reload)
+    auto_populate_top_alliances: bool,
     /// screen-space position where the current ctrl+drag rectangle selection started.
     /// `None` when no such drag is in progress.
     marquee_drag_start: Option<egui::Pos2>,
@@ -86,6 +125,7 @@ impl View {
             presenter: Presenter::default(),
             ui_state: State::Uninitialized(Progress::None),
             ui_data: Data::default(),
+            auto_populate_top_alliances: true,
             marquee_drag_start: None,
             selected_town_ids: HashSet::new(),
             selected_island_ids: HashSet::new(),
@@ -123,6 +163,8 @@ impl View {
         } else {
             println!("No persistence storage configured");
         }
+
+        re.auto_populate_top_alliances = !has_configured_selections(&re.ui_data.selections);
 
         re.presenter
             .set_max_cache_size(re.ui_data.preferences.cache_size);
@@ -171,6 +213,7 @@ impl View {
             if let Some(selections) = opt_selections {
                 info!("URL contained info on selections, loading those");
                 re.ui_data.selections = selections.iter().map(|ets| ets.fill()).collect();
+                re.auto_populate_top_alliances = false;
             } else {
                 info!("URL contained no info on selections");
             }
@@ -270,6 +313,40 @@ impl View {
 
         telemetry::event_load_server(self.ui_data.preferences.telemetry, &self.ui_data.server_id);
         // the selections are invalidated after the backend sends "got server"
+    }
+
+    /// Replace the current selections with the loaded world's top alliances (if any exist)
+    /// and refresh them.
+    pub(crate) fn load_top_alliances(&mut self) {
+        let names = self.presenter.get_top_alliance_names(TOP_ALLIANCES_COUNT);
+        if names.is_empty() {
+            return;
+        }
+        self.ui_data.selections = top_alliance_selections(&names);
+        self.auto_populate_top_alliances = false;
+        self.refresh_all_selections();
+    }
+
+    fn refresh_all_selections(&mut self) {
+        let all_selections: Vec<EmptyTownSelection> = self
+            .ui_data
+            .selections
+            .iter()
+            .map(TownSelection::partial_clone)
+            .collect();
+        for selection in &mut self.ui_data.selections {
+            selection.towns = Arc::new(Vec::new());
+            selection.islands = Arc::new(Vec::new());
+            let result = selection.refresh_self(
+                &mut self.presenter,
+                &HashSet::new(),
+                &all_selections,
+            );
+            if let Err(err) = result {
+                self.ui_state =
+                    State::Uninitialized(Progress::BackendCrashed(format!("{err:?}")));
+            }
+        }
     }
 
     /// load an already-downloaded snapshot without hiding the current map: the old
@@ -420,6 +497,9 @@ impl View {
         }
 
         if should_load_server {
+            if !has_configured_selections(&self.ui_data.selections) {
+                self.auto_populate_top_alliances = true;
+            }
             // change self.ui_data
             self.reload_server();
             // tell the backend to fetch data from the server
@@ -497,28 +577,20 @@ impl eframe::App for View {
                 self.ui_data.all_towns = self.presenter.get_all_towns();
                 self.ui_data.all_islands = self.presenter.get_all_islands();
 
+                if self.auto_populate_top_alliances
+                    && !has_configured_selections(&self.ui_data.selections)
+                {
+                    let names = self.presenter.get_top_alliance_names(TOP_ALLIANCES_COUNT);
+                    if !names.is_empty() {
+                        self.ui_data.selections = top_alliance_selections(&names);
+                    }
+                    self.auto_populate_top_alliances = false;
+                }
+
                 // ensure the towns in the selection are fetched anew after loading the data from the server.
                 // If we don't do this the selection may become stale and show towns from server ab12 on a
                 // map that is otherwise pulled from server cd34
-                let all_selections: Vec<EmptyTownSelection> = self
-                    .ui_data
-                    .selections
-                    .iter()
-                    .map(TownSelection::partial_clone)
-                    .collect();
-                for selection in &mut self.ui_data.selections {
-                    selection.towns = Arc::new(Vec::new());
-                    selection.islands = Arc::new(Vec::new());
-                    let result = selection.refresh_self(
-                        &mut self.presenter,
-                        &HashSet::new(),
-                        &all_selections,
-                    );
-                    if let Err(err) = result {
-                        self.ui_state =
-                            State::Uninitialized(Progress::BackendCrashed(format!("{err:?}")));
-                    }
-                }
+                self.refresh_all_selections();
 
                 // also refresh which SavedDBs are present. If we keep the *api response saving* in a
                 // separate thread this refresh will still miss the latest response (because it will
@@ -589,5 +661,52 @@ impl eframe::App for View {
                 eprintln!("Failed to convert ui data to serialized format! {err}");
             }
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::share_link;
+
+    #[test]
+    fn default_data_has_no_configured_selections() {
+        let data = Data::default();
+        assert!(!has_configured_selections(&data.selections));
+        assert!(!has_configured_selections(&[]));
+    }
+
+    #[test]
+    fn top_alliance_selections_are_collapsed_distinct_and_configured() {
+        let names: Vec<String> = (1..=TOP_ALLIANCES_COUNT)
+            .map(|i| format!("Alliance {i}"))
+            .collect();
+        let selections = top_alliance_selections(&names);
+
+        assert_eq!(selections.len(), TOP_ALLIANCES_COUNT);
+        assert!(has_configured_selections(&selections));
+
+        let colors: HashSet<egui::Color32> = selections.iter().map(|s| s.color).collect();
+        assert_eq!(colors.len(), TOP_ALLIANCES_COUNT);
+
+        for (selection, name) in selections.iter().zip(&names) {
+            assert!(selection.collapsed);
+            assert!(!selection.hidden);
+            assert_eq!(&selection.name, name);
+            assert_eq!(selection.target, SelectionTarget::Towns);
+            assert_eq!(selection.constraints.len(), 1);
+            assert_eq!(
+                selection.constraints[0].constraint_type,
+                ConstraintType::AllianceName
+            );
+            assert_eq!(selection.constraints[0].comparator, Comparator::Equal);
+            assert_eq!(&selection.constraints[0].value, name);
+        }
+
+        // share links round-trip all 10 top-alliance selections cleanly
+        let empty: Vec<EmptyTownSelection> =
+            selections.iter().map(TownSelection::partial_clone).collect();
+        let decoded = share_link::decode(&share_link::encode(&empty)).unwrap();
+        assert_eq!(decoded, empty);
     }
 }

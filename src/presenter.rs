@@ -177,6 +177,11 @@ impl Presenter {
         self.model.get_all_islands()
     }
 
+    /// names of up to `count` highest-ranked alliances in the current model
+    pub fn get_top_alliance_names(&self, count: usize) -> Vec<String> {
+        self.model.get_top_alliance_names(count)
+    }
+
     /// the islands matching an island selection with all its constraints
     pub fn islands_for_selection(
         &mut self,

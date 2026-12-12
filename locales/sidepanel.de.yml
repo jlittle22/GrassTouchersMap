@@ -29,3 +29,5 @@ sidepanel:
     ghosts: "Geisterstädte:"
     resource_islands: "Rohstoffinseln:"
     rocks: "Felsen:"
+  selections:
+    load_top_alliances: "Top %{count} Allianzen laden"

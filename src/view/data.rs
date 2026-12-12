@@ -24,6 +24,22 @@ pub const ALL_TOWNS_LIGHT: egui::Color32 = egui::Color32::from_gray(180);
 pub const ISLANDS: egui::Color32 = egui::Color32::from_rgb(88, 112, 128);
 /// rock outlines, a muted sandy gray to tell them apart from the resource islands
 pub const ROCKS: egui::Color32 = egui::Color32::from_rgb(128, 116, 96);
+/// number of top-ranked alliances shown by default and loaded by the preset button
+pub const TOP_ALLIANCES_COUNT: usize = 10;
+/// distinct colors for auto-created selections (top alliances, picked islands), ordered for
+/// strong contrast between adjacent entries and legibility on both dark and light themes
+pub const SELECTION_PALETTE: [egui::Color32; TOP_ALLIANCES_COUNT] = [
+    egui::Color32::from_rgb(255, 140, 0),
+    egui::Color32::from_rgb(0, 200, 255),
+    egui::Color32::from_rgb(255, 64, 160),
+    egui::Color32::from_rgb(255, 220, 0),
+    egui::Color32::from_rgb(160, 100, 255),
+    egui::Color32::from_rgb(255, 64, 64),
+    egui::Color32::from_rgb(0, 215, 140),
+    egui::Color32::from_rgb(75, 130, 255),
+    egui::Color32::from_rgb(143, 215, 45),
+    egui::Color32::from_rgb(205, 133, 63),
+];
 
 fn default_settings_resource_islands() -> DefaultTownGroup {
     DefaultTownGroup {

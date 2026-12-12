@@ -29,3 +29,5 @@ sidepanel:
     ghosts: "Ghost Towns:"
     resource_islands: "Resource Islands:"
     rocks: "Rocks:"
+  selections:
+    load_top_alliances: "Load top %{count} alliances"

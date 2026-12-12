@@ -404,4 +404,12 @@ impl Model {
             Model::Loaded { db, .. } => Arc::new(db.get_all_islands()),
         }
     }
+
+    /// names of up to `count` highest-ranked alliances in the loaded world
+    pub fn get_top_alliance_names(&self, count: usize) -> Vec<String> {
+        match self {
+            Model::Uninitialized(_) => Vec::new(),
+            Model::Loaded { db, .. } => db.get_top_alliance_names(count),
+        }
+    }
 }

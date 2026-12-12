@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use super::data::TOP_ALLIANCES_COUNT;
 use super::Change;
 use super::Progress;
 use super::State;
@@ -58,6 +59,16 @@ impl View {
                     ui.color_edit_button_srgba(&mut self.ui_data.settings_rocks.color);
                 });
                 ui.separator();
+
+                if ui
+                    .button(t!(
+                        "sidepanel.selections.load_top_alliances",
+                        count = TOP_ALLIANCES_COUNT
+                    ))
+                    .clicked()
+                {
+                    self.load_top_alliances();
+                }
 
                 let all_selections: Vec<EmptyTownSelection> = self
                     .ui_data

@@ -110,12 +110,18 @@ pub struct DataTable {
     pub towns: Vec<Rc<BackendTown>>,
     /// every island, the uninhabitable rocks included
     pub islands: Vec<Rc<BackendIsland>>,
+    /// all alliances in the world, sorted by rank (best first)
+    pub alliances: Vec<Rc<Alliance>>,
     /// island id -> the towns on it
     pub towns_by_island: HashMap<u32, Vec<Rc<BackendTown>>>,
 }
 
 impl DataTable {
-    pub fn new(towns: Vec<Rc<BackendTown>>, islands: Vec<Rc<BackendIsland>>) -> Self {
+    pub fn new(
+        towns: Vec<Rc<BackendTown>>,
+        islands: Vec<Rc<BackendIsland>>,
+        mut alliances: Vec<Rc<Alliance>>,
+    ) -> Self {
         let mut towns_by_island: HashMap<u32, Vec<Rc<BackendTown>>> = HashMap::new();
         for town in &towns {
             towns_by_island
@@ -123,11 +129,31 @@ impl DataTable {
                 .or_default()
                 .push(Rc::clone(town));
         }
+        alliances.sort_unstable_by_key(|alliance| {
+            (
+                alliance.rank == 0,
+                alliance.rank,
+                std::cmp::Reverse(alliance.points),
+                alliance.id,
+            )
+        });
         Self {
             towns,
             islands,
+            alliances,
             towns_by_island,
         }
+    }
+
+    /// Names of up to `count` highest-ranked alliances that have at least one town.
+    pub fn get_top_alliance_names(&self, count: usize) -> Vec<String> {
+        let mut seen = HashSet::new();
+        self.alliances
+            .iter()
+            .filter(|alliance| alliance.towns > 0 && seen.insert(alliance.name.as_str()))
+            .take(count)
+            .map(|alliance| alliance.name.clone())
+            .collect()
     }
 
     pub fn get_all_towns(&self) -> Vec<Town> {
@@ -755,6 +781,42 @@ mod tests {
             free_ids.len(),
             both.len(),
             towns.len()
+        );
+    }
+
+    #[test]
+    fn top_alliance_names_sorted_by_rank_and_filtered() {
+        let make_alliance = |id, name: &str, points, towns, rank| {
+            Rc::new(Alliance {
+                id,
+                name: name.to_owned(),
+                points,
+                towns,
+                members: 10,
+                rank,
+            })
+        };
+        let db = DataTable::new(
+            Vec::new(),
+            Vec::new(),
+            vec![
+                make_alliance(1, "Third", 300, 30, 3),
+                make_alliance(2, "Empty", 999, 0, 1),
+                make_alliance(3, "Unranked", 500, 50, 0),
+                make_alliance(4, "First", 900, 90, 1),
+                make_alliance(5, "Second", 600, 60, 2),
+                make_alliance(6, "Fourth", 200, 20, 4),
+            ],
+        );
+
+        assert_eq!(
+            db.get_top_alliance_names(3),
+            vec!["First", "Second", "Third"]
+        );
+        // unranked alliances (rank == 0) fall after ranked ones, and 0-town alliances are skipped
+        assert_eq!(
+            db.get_top_alliance_names(10),
+            vec!["First", "Second", "Third", "Fourth", "Unranked"]
         );
     }
 }
